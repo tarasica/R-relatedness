@@ -1,6 +1,15 @@
-# set library and working directory
-.libPaths("C:/R libraries")
-setwd("C:/Users/simon.ripperger/Dropbox/Manuscripts/2020 kin recognition/Paper kinship effects on bonds/Submission Biology Letters/new_analyses/R scripts and data")
+# portable working directory (this script's own folder) ----
+local({
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- sub("^--file=", "", args[grep("^--file=", args)])
+  if (length(file_arg) == 1) {
+    setwd(dirname(normalizePath(file_arg)))
+  } else if (interactive() &&
+             requireNamespace("rstudioapi", quietly = TRUE) &&
+             rstudioapi::isAvailable()) {
+    setwd(dirname(rstudioapi::getActiveDocumentContext()$path))
+  }
+})
 
 library(tidyverse)
 library(related)
@@ -8,21 +17,10 @@ library(ggplot2)
 
 
 # data input ----
-temp <- read.csv("old_and_new_loci_genotype.csv", header =T , stringsAsFactors = FALSE )
+temp <- read.csv("old_and_new_loci_genotype.csv", header = T, stringsAsFactors = FALSE)
 str(temp)
 
 # create pairwise relatedness tables ----
-# calculate allele frequencies from all Tole-bats but without juveniles
-allele_freq <- temp %>%
-  filter(group == "tole") %>%
-  filter(captive_born == F) %>%
-  arrange(ID) %>%
-  select(-one_of(c("group", "captive_born","in_kinship_study","DNA.Isolation.number.")))
-
-# get data into the format required for 'related-package'
-allele_freq <- readgenotypedata(allele_freq)
-names(allele_freq)
-
 # select sample of focus bats (the ones we want pairwise relatedness for)
 study_bats <- temp %>%
   filter(in_kinship_study == T) %>%
@@ -31,43 +29,47 @@ study_bats <- temp %>%
 
 study_bats <- readgenotypedata(study_bats)
 
-# calculate pairwise relatendess for focal bats with allele freuquency of tole bats without juveniles
-# the genotype data are stored in .$gdata, allele frequencies are in .$freqs; gdata and freqs can be pulled from two different dataframes:
-relatedness_full <- coancestry(study_bats$gdata, allele.freqs = allele_freq$freqs, 
-                               dyadml =1, 
-                               trioml = 1, 
-                               wang = 1, 
-                               lynchli = 1, 
+# allele frequencies derived from the analyzed set itself ----
+# Every allele in the genotypes therefore has a frequency, for any sample size.
+allele_freqs <- study_bats$freqs
+
+# calculate pairwise relatedness for the focal bats
+# the genotype data are stored in .$gdata, allele frequencies are in .$freqs
+relatedness_full <- coancestry(study_bats$gdata, allele.freqs = allele_freqs,
+                               dyadml =1,
+                               trioml = 1,
+                               wang = 1,
+                               lynchli = 1,
                                lynchrd =1,
-                               ritland = 1, 
+                               ritland = 1,
                                quellergt = 1)
 
 str(relatedness_full$relatedness)
 
 # get data into format for later analysis
-rel_27_est <- relatedness_full$relatedness %>%
+rel_est <- relatedness_full$relatedness %>%
   mutate(dyad = paste(ind1.id,ind2.id, sep="_")) %>%
   select(-one_of(c("pair.no","group"))) %>%
   select("ind1.id", "ind2.id", "dyad", "trioml", "wang", "lynchli", "lynchrd", "ritland", "quellergt", "dyadml")
 
-colnames(rel_27_est)[1] <- "bat1"
-colnames(rel_27_est)[2] <- "bat2"
-head(rel_27_est)
-str(rel_27_est)
+colnames(rel_est)[1] <- "bat1"
+colnames(rel_est)[2] <- "bat2"
+head(rel_est)
+str(rel_est)
 
 
 ##### run simulation on which estimator performs best ------
-# here is the tutorial for the related package and the simulations 
-# (which simulates different degrees of relatedness among an optional number of dyads (below for 100 simulated individuals) 
-# based on known allele frequencies and then uses different estimators to calculate the relatedness for the simulated dyads) 
+# here is the tutorial for the related package and the simulations
+# (which simulates different degrees of relatedness among an optional number of dyads (below for 100 simulated individuals)
+# based on known allele frequencies and then uses different estimators to calculate the relatedness for the simulated dyads)
 # https://github.com/timothyfrasier/related/blob/master/Tutorial.pdf
-# the manual is really great. The pdf describes how to run the simulations for 4 selected estimators. 
+# the manual is really great. The pdf describes how to run the simulations for 4 selected estimators.
 # I modified the script in a way that it compares all 7 estimators that are implemented in the related package
 # On my (shitty) notebook the simulation takes about 3 h to run for 100 simlated individuals
 
 
-simdata <- familysim(allele_freq$freqs, 100)
-output <- coancestry(simdata, dyadml =1, trioml =1, quellergt =1, wang =1, lynchli = 1, lynchrd =1, ritland = 1,)
+simdata <- familysim(allele_freqs, 100)
+output <- coancestry(simdata, dyadml =1, trioml =1, quellergt =1, wang =1, lynchli = 1, lynchrd =1, ritland = 1)
 simrel <- cleanuprvals(output$relatedness, 100)
 
 triomlpo <- simrel [1:100, 5]
@@ -80,8 +82,8 @@ wanghs <- simrel [((2 * 100) + 1) : (3 * 100), 6]
 wangur <- simrel [((3 * 100) + 1) : (4 * 100), 6]
 lynchlipo <- simrel [1:100 , 7]
 lynchlifs <- simrel [(100 + 1) : (2 * 100) , 7]
-lynchlihs <- simrel [((2 * 100) + 1) : (3 * 100), 7] 
-lynchliur <- simrel [((3 * 100) + 1) : (4 * 100), 7] 
+lynchlihs <- simrel [((2 * 100) + 1) : (3 * 100), 7]
+lynchliur <- simrel [((3 * 100) + 1) : (4 * 100), 7]
 lynchrdpo <- simrel [1:100 , 8]
 lynchrdfs <- simrel [(100 + 1) : (2 * 100) , 8]
 lynchrdhs <- simrel [((2 * 100) + 1) : (3 * 100), 8]
@@ -130,8 +132,8 @@ combineddata$Relatedness_Value <- as.numeric(as.character(combineddata$Relatedne
 #  filter(Relatedness_Value < 1.5)
 
 str(combineddata)
-simulation.plot <- 
-  ggplot(combineddata, aes(x = Estimator, y = Relatedness_Value), ylim = c(-0.5 ,1.0)) +
+simulation.plot <-
+  ggplot(combineddata, aes(x = Estimator, y = Relatedness_Value)) +
   geom_boxplot() +
   geom_hline(yintercept=0, linetype="dashed", color = "red") +
   geom_hline(yintercept=0.5, linetype="dashed", color = "red") +
@@ -139,6 +141,7 @@ simulation.plot <-
   facet_wrap (~relationship )
 
 simulation.plot # I added horizontal dashed lines to see where the expected values sit. I was too lazy to figure out how to get different lines (0, 0.25, 0.5) for the different panels in the plot
+ggsave("simulation_boxplots.png", simulation.plot, width = 9, height = 7, dpi = 150)
 
 # get correlation between expected and observed:
 urval <- rep (0 , 100)
@@ -147,20 +150,20 @@ fsval <- rep (0.5 , 100)
 poval <- rep (0.5 , 100)
 relvals <- c( poval , fsval , hsval , urval )
 
-# I am not sure if the correlations between ML-stimators and non-ML-estimators can be compared directly. 
-# ML estimators create a non-normal zero-truncated data distribution while the others should create normal distributions. 
+# I am not sure if the correlations between ML-stimators and non-ML-estimators can be compared directly.
+# ML estimators create a non-normal zero-truncated data distribution while the others should create normal distributions.
 # Not sure how to account for that
 cor(relvals, simrel[ , 5]) # trioml
 cor(relvals, simrel[ , 6]) # wang
 cor(relvals, simrel[ , 7]) # lynchli
 cor(relvals, simrel[ , 8]) # lynchrd
 cor(relvals, simrel[ , 9]) # ritland
-cor(relvals, simrel[ , 10])# quellerGT 
+cor(relvals, simrel[ , 10])# quellerGT
 cor(relvals, simrel[ , 11])# dyadml
 
 
-# create density plots - I actually like the density lots better than the boxplots; for me it's easier to get an impression of the data distribution 
-# define estimator 
+# create density plots - I actually like the density lots better than the boxplots; for me it's easier to get an impression of the data distribution
+# define estimator
 i = 11 # choose between 5-11; see above (5 = trioml, 6 = wang, etc.)
 relvalues <- simrel[, i]
 label1 <- rep ("PO", 100)
@@ -176,6 +179,9 @@ newdata <- as.data.frame(cbind(Relationship, relvalues))
 str(newdata$Relationship)
 newdata$relvalues <- as.numeric(as.character(newdata$relvalues))
 
-qplot(relvalues, ..density.. , data = newdata , geom ="density", 
-      colour = as.factor(Relationship), xlab = "Relatedness Value", ylab = "Density",
-      main = names(simrel)[i] )
+density.plot <- ggplot(newdata, aes(x = relvalues, colour = as.factor(Relationship))) +
+  geom_density() +
+  labs(x = "Relatedness Value", y = "Density", colour = "Relationship",
+       title = names(simrel)[i])
+density.plot
+ggsave("density_plot.png", density.plot, width = 8, height = 6, dpi = 150)
